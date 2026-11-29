@@ -158,6 +158,21 @@ class SogApi {
     return Map<String, dynamic>.from(j);
   }
 
+  /// Rendered post body from core `GET wp/v2/posts/{id}`, asking only for
+  /// the content field. Empty string when the post has no body.
+  Future<String> fetchPostContent(String id) async {
+    if (int.tryParse(id) == null) throw RecipeNotFoundException(id);
+    final res =
+        await _get(_u('/wp-json/wp/v2/posts/$id', {'_fields': 'content'}));
+    if (res.statusCode == 404) throw RecipeNotFoundException(id);
+    if (res.statusCode != 200) throw ApiException('content', res.statusCode);
+    final j = jsonDecode(res.body);
+    if (j is! Map) throw ApiException('content', res.statusCode);
+    final c = j['content'];
+    if (c is Map) return '${c['rendered'] ?? ''}';
+    return c == null ? '' : '$c';
+  }
+
   /// `GET sog/v1/recipes/ids`: every published recipe id with its modified
   /// time, newest first. Conditional on [etag].
   Future<Fetched<List<RemoteId>>> fetchIds({String? etag}) async {

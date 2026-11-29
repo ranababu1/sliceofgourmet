@@ -458,8 +458,10 @@ class RecipeDetail extends Recipe {
     this.ingredientGroups = const [],
     this.instructionGroups = const [],
     this.notes = '',
+    this.notesHtml = '',
     this.videoUrl = '',
     this.printUrl = '',
+    this.bodyHtml,
   });
 
   static const defaultCookName = 'Sammy';
@@ -475,7 +477,15 @@ class RecipeDetail extends Recipe {
 
   /// Plain text recipe notes (may be empty).
   final String notes;
+
+  /// Recipe notes as HTML, for rendering links and paragraphs.
+  final String notesHtml;
   final String videoUrl;
+
+  /// The post body (story, tips, FAQ, photos) with the recipe card block
+  /// removed. Null when it has not been downloaded yet, empty when the
+  /// post has none.
+  final String? bodyHtml;
   final String printUrl;
 
   bool get hasIngredients => ingredientGroups.any((g) => g.items.isNotEmpty);
@@ -522,8 +532,10 @@ class RecipeDetail extends Recipe {
       ingredientGroups: ing.where((g) => g.items.isNotEmpty).toList(),
       instructionGroups: ins.where((g) => g.steps.isNotEmpty).toList(),
       notes: plainText(_str(r['notes'])),
+      notesHtml: _str(r['notes']).trim(),
       videoUrl: _str(r['video_url']),
       printUrl: _str(r['print_url']),
+      bodyHtml: _body(j['content']),
     );
   }
 
@@ -549,9 +561,22 @@ class RecipeDetail extends Recipe {
           'diet': diet.map((n) => {'name': n}).toList(),
           'ingredients': ingredientGroups.map((e) => e.toJson()).toList(),
           'instructions': instructionGroups.map((e) => e.toJson()).toList(),
-          'notes': notes,
+          'notes': notesHtml.isNotEmpty ? notesHtml : notes,
           'video_url': videoUrl,
           'print_url': printUrl,
         },
+        if (bodyHtml != null) 'content': bodyHtml,
       };
+
+  /// Post body from either our cached string or a wp/v2 `{rendered: ...}`.
+  static String? _body(Object? v) {
+    if (v == null) return null;
+    if (v is Map) return v['rendered'] == null ? null : '${v['rendered']}';
+    return '$v';
+  }
+
+  RecipeDetail withBody(String? html) => RecipeDetail.fromJson({
+        ...toJson(),
+        'content': html,
+      });
 }

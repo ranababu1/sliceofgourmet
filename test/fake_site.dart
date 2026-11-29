@@ -129,6 +129,25 @@ class FakeSite {
       if (cards[m[1]] case final c?) body['modified_gmt'] = c['modified_gmt'];
       return _json(body, req);
     }
+    final post = RegExp(r'^/wp-json/wp/v2/posts/(\d+)$').firstMatch(p);
+    if (post != null) {
+      if (!cards.containsKey(post[1]) &&
+          !File('test/fixtures/recipe_${post[1]}.json').existsSync()) {
+        return http.Response(fixtureText('recipe_not_found.json'), 404);
+      }
+      final f = File('test/fixtures/post_content_${post[1]}.json');
+      return _json(
+          f.existsSync()
+              ? fixtureMap('post_content_${post[1]}.json')
+              : {
+                  'content': {
+                    'rendered': '<p>Story for ${post[1]}.</p>'
+                        '<section class="sog-recipe">card</section>'
+                        '<h2>Tips</h2><p>Keep it cold.</p>'
+                  }
+                },
+          req);
+    }
     if (p == '/wp-json/wp/v2/categories') {
       return _json(fixture('categories.json')!, req);
     }

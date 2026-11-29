@@ -146,6 +146,45 @@ void main() {
     expect(repo.fetchById('2640'), throwsA(isA<SocketException>()));
   });
 
+  test('detail saves the post body without the recipe card', () async {
+    final r = await repo.fetchById('3574');
+    expect(r.bodyHtml, contains('What to serve with paya'));
+    expect(r.bodyHtml, contains('labor of love'));
+    expect(r.bodyHtml, isNot(contains('sog-recipe')));
+    expect(site.paths, contains('/wp-json/wp/v2/posts/3574'));
+    site.requests.clear();
+    final again = await repo.fetchById('3574');
+    expect(again.bodyHtml, r.bodyHtml);
+    expect(site.requests, isEmpty, reason: 'body served from cache');
+  });
+
+  test('a copy saved before 1.2.3 fetches only the body', () async {
+    final r = await repo.fetchById('3574');
+    final old = r.toJson()..remove('content');
+    await store.writePost('3574', old);
+    site.requests.clear();
+    final again = await repo.fetchById('3574');
+    expect(site.paths, ['/wp-json/wp/v2/posts/3574']);
+    expect(again.bodyHtml, contains('Storage and reheating'));
+    site.requests.clear();
+    await repo.fetchById('3574');
+    expect(site.requests, isEmpty);
+  });
+
+  test('body fetch failure still shows the recipe and retries later', () async {
+    final r = await repo.fetchById('2640');
+    expect(r.bodyHtml, isNotNull);
+    final old = r.toJson()..remove('content');
+    await store.writePost('2640', old);
+    site.offline = true;
+    final off = await repo.fetchById('2640');
+    expect(off.bodyHtml, isNull);
+    expect(off.title, r.title);
+    site.offline = false;
+    expect((await repo.fetchById('2640')).bodyHtml,
+        contains('Storage and reheating'));
+  });
+
   test('deleted recipe throws not found and clears the cache', () async {
     await expectLater(
         repo.fetchById('999999'), throwsA(isA<RecipeNotFoundException>()));

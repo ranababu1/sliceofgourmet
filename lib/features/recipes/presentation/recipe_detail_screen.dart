@@ -2,15 +2,18 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/recipe.dart';
 import '../data/wordpress_api.dart' show RecipeNotFoundException;
+import '../data/wordpress_repository.dart' show kSiteHosts, recipeSlugFromLink;
 import '../providers.dart';
 import '../../profile/name_sheet.dart';
 import '../../../core/motion.dart';
 import '../../../core/theme.dart';
+import '../../../core/widgets/post_html.dart';
 import '../../../core/widgets/recipe_card.dart';
 import '../../../core/widgets/skeletons.dart';
 import '../../../core/widgets/state_views.dart';
@@ -127,6 +130,17 @@ class _RecipeDetailBodyState extends ConsumerState<_RecipeDetailBody> {
 
   RecipeDetail get recipe => widget.recipe;
 
+  late PostParts _parts = _split();
+
+  PostParts _split() => dedupePost(recipe.bodyHtml,
+      intro: recipe.intro, notes: recipe.notes);
+
+  @override
+  void didUpdateWidget(covariant _RecipeDetailBody old) {
+    super.didUpdateWidget(old);
+    if (old.recipe != widget.recipe) _parts = _split();
+  }
+
   Future<void> _share(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox?;
     await SharePlus.instance.share(ShareParams(
@@ -137,9 +151,33 @@ class _RecipeDetailBodyState extends ConsumerState<_RecipeDetailBody> {
     ));
   }
 
-  Future<void> _openOnSite() async {
-    final uri = Uri.tryParse(recipe.link);
-    if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+  /// Links inside the post: recipes and categories on the site open in the
+  /// app, everything else in the browser.
+  Future<void> _openLink(Uri uri) async {
+    final router = GoRouter.of(context);
+    final abs = uri.hasScheme ? uri : Uri.parse(recipe.link).resolveUri(uri);
+    if (kSiteHosts.contains(abs.host.toLowerCase())) {
+      if (recipeSlugFromLink(abs) != null) {
+        router.push(
+            Uri(path: '/open', queryParameters: {'url': '$abs'}).toString());
+        return;
+      }
+      final segs = abs.pathSegments.where((x) => x.isNotEmpty).toList();
+      final slug = segs.length == 1
+          ? segs.first
+          : (segs.length > 1 && segs.first == 'category' ? segs.last : null);
+      final cats = ref.read(localStoreProvider).readCategories() ?? const [];
+      for (final c in cats) {
+        if (slug != null && c['slug'] == slug) {
+          router.push(Uri(
+                  path: '/category/${c['id']}',
+                  queryParameters: {'name': plainText('${c['name'] ?? ''}')})
+              .toString());
+          return;
+        }
+      }
+    }
+    await launchUrl(abs, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -287,9 +325,9 @@ class _RecipeDetailBodyState extends ConsumerState<_RecipeDetailBody> {
                       const SizedBox(height: 14),
                       reveal(_TimesRow(times: times)),
                     ],
-                    if (recipe.intro.isNotEmpty) ...[
+                    if (_parts.intro.isNotEmpty) ...[
                       const SizedBox(height: 18),
-                      reveal(Text(recipe.intro,
+                      reveal(Text(_parts.intro,
                           style: text.bodyLarge?.copyWith(height: 1.55))),
                     ],
                     const SizedBox(height: 26),
@@ -344,21 +382,22 @@ class _RecipeDetailBodyState extends ConsumerState<_RecipeDetailBody> {
                               Text('Notes', style: text.titleMedium),
                             ]),
                             const SizedBox(height: 8),
-                            Text(recipe.notes,
-                                style: text.bodyMedium?.copyWith(height: 1.5)),
+                            PostHtml(
+                              html: recipe.notesHtml.isNotEmpty
+                                  ? recipe.notesHtml
+                                  : recipe.notes,
+                              onLink: _openLink,
+                              style: text.bodyMedium?.copyWith(height: 1.5),
+                            ),
                           ],
                         ),
                       ),
                     ],
-                    if (recipe.link.isNotEmpty) ...[
-                      const SizedBox(height: 26),
-                      Center(
-                        child: OutlinedButton.icon(
-                          onPressed: _openOnSite,
-                          icon: const Icon(Icons.open_in_new_rounded),
-                          label: const Text('Read the full post'),
-                        ),
-                      ),
+                    if (hasPostContent(_parts.body)) ...[
+                      const SizedBox(height: 30),
+                      const _SectionHeading('About this recipe', null),
+                      const SizedBox(height: 4),
+                      PostHtml(html: _parts.body, onLink: _openLink),
                     ],
                   ],
                 ),

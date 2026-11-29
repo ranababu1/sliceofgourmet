@@ -7,4 +7,5 @@ Captured from the live API (read only) on 18 Nov 2026:
   - 3574 complete, 2640 ingredient groups and notes, 2072 step photos, 2310 `&` in text
 - `recipe_not_found.json`: body of the 404 for an unknown id
 - `categories.json`: `GET /wp-json/wp/v2/categories?per_page=100&hide_empty=true&_fields=id,name,slug,count,parent`
+- `post_content_<id>.json`: `GET /wp-json/wp/v2/posts/<id>?_fields=content` for 3574 and 2640 (29 Nov 2026)
 - `post_by_slug.json`: `GET /wp-json/wp/v2/posts?slug=chapli-kabab&_fields=id,link`

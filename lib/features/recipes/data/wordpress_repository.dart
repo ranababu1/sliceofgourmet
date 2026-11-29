@@ -1,4 +1,5 @@
 import 'recipe.dart';
+import '../../../core/post_body.dart';
 import 'recipe_repository.dart';
 import 'wordpress_api.dart';
 import 'category.dart';
@@ -95,10 +96,33 @@ class WordPressRecipeRepository implements RecipeRepository {
         (card == null ||
             normGmt('${card['modified_gmt'] ?? ''}') ==
                 normGmt('${cached['modified_gmt'] ?? ''}'));
-    if (upToDate) return RecipeDetail.fromJson(cached);
+    if (upToDate && cached.containsKey('content')) {
+      return RecipeDetail.fromJson(cached);
+    }
+    if (upToDate) {
+      // saved by an older version without the post body: fetch only that
+      final body = await _body(id);
+      if (body == null) return RecipeDetail.fromJson(cached);
+      final j = {...cached, 'content': body};
+      await store.writePost(id, j);
+      return RecipeDetail.fromJson(j);
+    }
 
     try {
-      final j = await api.fetchRecipe(id);
+      // In the catalog: fetch recipe and body together. Unknown id: make
+      // sure the recipe exists before asking for its body.
+      final Map<String, dynamic> j;
+      final String? body;
+      if (card != null) {
+        final both =
+            await Future.wait<Object?>([api.fetchRecipe(id), _body(id)]);
+        j = both[0]! as Map<String, dynamic>;
+        body = both[1] as String?;
+      } else {
+        j = await api.fetchRecipe(id);
+        body = await _body(id);
+      }
+      if (body != null) j['content'] = body;
       final r = RecipeDetail.fromJson(j);
       await store.writePost(r.id, r.toJson());
       return r;
@@ -109,6 +133,18 @@ class WordPressRecipeRepository implements RecipeRepository {
       // offline: an older saved copy beats an error
       if (cached != null) return RecipeDetail.fromJson(cached);
       rethrow;
+    }
+  }
+
+  /// Post body without the recipe card, '' when there is none, null when it
+  /// could not be fetched (tried again next time the recipe opens).
+  Future<String?> _body(String id) async {
+    try {
+      return stripRecipeCard(await api.fetchPostContent(id));
+    } on RecipeNotFoundException {
+      return '';
+    } catch (_) {
+      return null;
     }
   }
 
